@@ -1,0 +1,17 @@
+{
+  "name": "stellar-receiptgate",
+  "version": "0.1.0",
+  "description": "ReceiptGate — x402 settlement evidence gate for tokenized-asset (RWA) release on Stellar/Soroban",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "start": "node server.mjs",
+    "demo": "node scripts/dry-run.mjs"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0"
+  }
+}

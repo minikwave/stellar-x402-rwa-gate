@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ReceiptGate — x402 settlement evidence gate (Stellar testnet)</title>
+<style>
+  :root { color-scheme: light dark; --border: #8884; --accent: #0b6bcb; --ok: #0a7f3f; --bad: #b3261e; }
+  * { box-sizing: border-box; }
+  body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 24px; max-width: 980px; margin-inline: auto; }
+  h1 { font-size: 1.5rem; margin: 0 0 4px; }
+  p.lead { margin: 0 0 20px; opacity: .85; }
+  code, pre, input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  fieldset { border: 1px solid var(--border); border-radius: 10px; margin: 0 0 16px; padding: 12px 14px; }
+  legend { padding: 0 6px; font-weight: 600; }
+  label { display: block; margin: 8px 0 2px; font-size: 12px; opacity: .8; }
+  input { width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; }
+  .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 4px 14px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  button { padding: 9px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; }
+  button.secondary { background: transparent; color: inherit; border-color: var(--border); }
+  button:disabled { opacity: .5; cursor: progress; }
+  .verdict { font-weight: 700; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); margin: 12px 0; white-space: pre-wrap; }
+  .verdict.ok { border-color: var(--ok); color: var(--ok); }
+  .verdict.bad { border-color: var(--bad); color: var(--bad); }
+  pre { padding: 12px; border: 1px solid var(--border); border-radius: 10px; overflow: auto; max-height: 460px; }
+  .note { font-size: 12px; opacity: .75; }
+  .pill { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--border); margin-left: 6px; vertical-align: middle; }
+</style>
+</head>
+<body>
+<h1>ReceiptGate <span id="modePill" class="pill">…</span></h1>
+<p class="lead">
+  An x402 payment is only the claim. ReceiptGate re-reads the Stellar ledger — result, operation, auth entry, events — and
+  releases the tokenized asset (demo token <code>TBL</code>, <strong>simulated</strong>) only when the settlement is proven and
+  the transaction has not already been bound to another order.
+</p>
+
+<fieldset>
+  <legend>1 · Settlement to verify (Stellar testnet)</legend>
+  <label for="txHash">Transaction hash (64 hex)</label>
+  <input id="txHash" spellcheck="false">
+  <div class="row">
+    <div><label for="assetContract">Asset contract (SEP-41 / SAC)</label><input id="assetContract" spellcheck="false"></div>
+    <div><label for="amountStroops">Amount (stroops, smallest unit)</label><input id="amountStroops" spellcheck="false"></div>
+    <div><label for="payTo">Pay to (merchant)</label><input id="payTo" spellcheck="false"></div>
+    <div><label for="payer">Payer (optional)</label><input id="payer" spellcheck="false"></div>
+  </div>
+</fieldset>
+
+<fieldset>
+  <legend>2 · Order (for the release gate)</legend>
+  <label for="orderId">Order id (one settlement transaction can be bound to one order only)</label>
+  <input id="orderId" spellcheck="false" value="order-001">
+</fieldset>
+
+<div class="actions">
+  <button id="verifyBtn">POST /verify — verify settlement only</button>
+  <button id="gateBtn" class="secondary">POST /gate — verify, claim, release TBL (simulated)</button>
+  <button id="resetBtn" class="secondary">Reset sample values</button>
+</div>
+
+<div id="verdict" class="verdict">Run a request to see the verdict.</div>
+<pre id="output">{ }</pre>
+
+<p class="note">
+  This page calls only this server's <code>/verify</code> and <code>/gate</code>. The release step is simulated: no Stellar
+  transaction is submitted and no asset is transferred. In <em>demo</em> mode the server replays one recorded real testnet
+  settlement transaction; in <em>lookup</em> mode it queries the public Soroban testnet RPC (read-only).
+</p>
+
+<script>
+const SAMPLE = {
+  txHash: "975c162dd330fd47183028255a9f00a028a195da6d3f49fb64ffa7d6ea728ab8",
+  assetContract: "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  amountStroops: "100000",
+  payTo: "GBIJ27JR4P2SNCLN55UA2XWWMTHM6YMUWGRXBLQ5B57QQGJCS3EVVYVF",
+  payer: "GDP6PHYIQFIGG5NKIONS6CMAXGUHMPYFCQKEBS3YXGJM6ISGQAGN344O",
+};
+const $ = id => document.getElementById(id);
+function reset() { for (const key of Object.keys(SAMPLE)) $(key).value = SAMPLE[key]; }
+reset();
+
+fetch("/health").then(r => r.json()).then(h => {
+  $("modePill").textContent = h.mode === "demo" ? "demo · recorded testnet tx · release simulated"
+    : "lookup · Soroban testnet RPC (read-only) · release simulated";
+}).catch(() => { $("modePill").textContent = "server unreachable"; });
+
+function body(withOrder) {
+  const expected = {
+    assetContract: $("assetContract").value.trim(),
+    payTo: $("payTo").value.trim(),
+    amountStroops: $("amountStroops").value.trim(),
+  };
+  const payer = $("payer").value.trim();
+  if (payer) expected.payer = payer;
+  const payload = { txHash: $("txHash").value.trim(), network: "stellar:testnet", expected };
+  if (withOrder) payload.orderId = $("orderId").value.trim();
+  return payload;
+}
+
+async function send(path, withOrder, button) {
+  button.disabled = true;
+  const verdict = $("verdict");
+  verdict.className = "verdict";
+  verdict.textContent = "POST " + path + " …";
+  try {
+    const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body(withOrder)) });
+    const data = await response.json();
+    $("output").textContent = JSON.stringify(data, null, 2);
+    const verdictLine = path === "/gate"
+      ? `${data.released ? "RELEASED" : "NOT RELEASED"} · verified=${data.verified} · reason=${data.reason}`
+        + (data.replay ? " · replay (already released for this order)" : "")
+        + (data.evidenceHash ? ` · evidenceHash ${data.evidenceHash.slice(0, 16)}…` : "")
+        + (data.release ? ` · ${data.release.asset} × ${data.release.units} → ${data.release.to} (${data.release.simulated ? "SIMULATED" : "on-chain"})` : "")
+      : `${data.verified ? "VERIFIED" : "NOT VERIFIED"} · reason=${data.reason}`
+        + (data.evidenceHash ? ` · evidenceHash ${data.evidenceHash.slice(0, 16)}…` : "");
+    verdict.textContent = `HTTP ${response.status} — ${verdictLine}`;
+    verdict.className = "verdict " + ((path === "/gate" ? data.released : data.verified) ? "ok" : "bad");
+  } catch (error) {
+    verdict.textContent = "Request failed: " + error.message;
+    verdict.className = "verdict bad";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("verifyBtn").addEventListener("click", event => send("/verify", false, event.currentTarget));
+$("gateBtn").addEventListener("click", event => send("/gate", true, event.currentTarget));
+$("resetBtn").addEventListener("click", reset);
+</script>
+</body>
+</html>

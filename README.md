@@ -1,0 +1,174 @@
+# ReceiptGate — an x402 settlement evidence gate for tokenized-asset release on Stellar
+
+An x402 payment notice is a claim, not a proof. ReceiptGate re-reads the Stellar ledger — transaction result, operation, auth entry, contract events and signature — before a shop releases the tokenized asset the payment was for, and binds that proof to exactly one order so the same settlement transaction cannot pay for a second one.
+
+Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit) (Dec 2026). Testnet only. No payment is initiated by this code, and the tokenized asset in the demo is a **simulated** placeholder (see *What is real and what is simulated*).
+
+## Why
+
+x402 facilitators on Stellar already execute `exact` payments: a client signs a Soroban authorization entry for `transfer(from, to, amount)` on a SEP-41 token, the facilitator sponsors the fee, submits the transaction and answers with a `SettlementResponse` (`{ success, transaction, network, payer }`).
+
+The resource server then usually trusts that answer. But the thing being handed over — a tokenized fund unit, a bond, a settlement receipt — is not something the shop can take back. The shop itself should ask the ledger:
+
+- Did the transaction really succeed, and was the inner (fee-bumped) transaction the successful one?
+- Was it exactly one `transfer` on **our** asset contract, to **our** address, for **this** amount?
+- Did the payer really authorize it (address-based auth entry, matching invocation, no sub-invocations, not expired)?
+- Does the ledger's own `transfer` event agree?
+- Has this transaction already been used for another order?
+
+ReceiptGate answers those questions, turns the answers into a deterministic evidence bundle (`evidenceHash`), and releases `TBL` (demo) only when everything passes.
+
+## How it works
+
+```
+agent client ── GET /api/rwa/order ───────────────▶ shop (existing x402 flow)
+             ◀── 402 Payment Required (exact · stellar:testnet · USDC SAC · amount · payTo)
+             ── PAYMENT-SIGNATURE (signed Soroban auth entry) ─▶ shop
+shop ── facilitator /verify + /settle ─────────────▶ Soroban testnet tx (facilitator pays the fee)
+shop ── POST /verify  { txHash, expected } ────────▶ ReceiptGate
+ReceiptGate ── Soroban RPC getTransaction ─────────▶ resultXdr · envelopeXdr · resultMetaXdr
+             └─ V0–V6 verdict + evidence bundle + evidenceHash
+shop ── POST /gate  { orderId, txHash, expected } ─▶ ReceiptGate
+             └─ V7 claim ledger → release TBL (simulated) → evidenceHash over bundle + release
+```
+
+### Verification rules
+
+| Check | What is verified (from `getTransaction` XDR) | Failure reason |
+| --- | --- | --- |
+| V0 | request shape: 64-hex tx hash, contract address, payee/payer addresses, positive i128 amount, supported network (`stellar:testnet` / `stellar:pubnet`) | `invalid_request`, `unsupported_network` |
+| V1 | transaction result is `txSuccess` (a fee-bump envelope's inner result is unwrapped first) | `tx_failed` |
+| V2 | exactly one operation: `invokeHostFunction` → `invokeContract`, contract == expected asset, function `transfer`, 3 args, amount > 0 | `transfer_mismatch` |
+| V3 | `to == payTo`, `amount == amountStroops`, `from == payer` (when a payer is supplied) | `payee_mismatch`, `amount_mismatch`, `payer_mismatch` |
+| V4 | exactly one auth entry, `sorobanCredentialsAddress` or `…AddressV2`, authorizing address == `from`, root invocation is the same `transfer` with the same args, no sub-invocations, expiration ledger ≥ the ledger that applied the tx | `auth_mismatch` |
+| V5 | exactly one `transfer` contract event from the asset contract, topics `[transfer, from, to(, asset)]`, amount == argument (i128 or SAC map `{amount, to_muxed_id?}`) | `event_mismatch` |
+| V6 | authorization proven: the auth entry's ed25519 signature verifies over the Stellar auth preimage (legacy → `HashIdPreimageSorobanAuthorization`, V2 → `…WithAddress`, CAP-71); otherwise the asset must be a **Stellar Asset Contract** (`contractExecutableStellarAsset`), where the network itself enforced `from.require_auth()` | `auth_unproven` |
+| V7 | the settlement tx is not already bound to another order (claim ledger: first-use / retry / duplicateEvidence / retryConflict) | `evidence_reused`, `order_conflict` |
+| — | lookup did not land yet (no refund/re-pay; re-check the same hash later) | `pending_or_unknown`, `timeout`, `lookup_failed`, `invalid_receipt` |
+
+V6 note: a SAC transfer that succeeded in the ledger necessarily passed `from.require_auth()`; a *custom* SEP-41 token might not call `require_auth()`, which is why a non-verifying signature is only accepted for a SAC (`proof: "sac-require-auth"`), never for a custom contract.
+
+### Evidence bundle
+
+`POST /verify` and `POST /gate` return a canonical-JSON evidence bundle hashed with SHA-256:
+
+```json
+{
+  "format": "receiptgate-evidence/1",
+  "rules": "receiptgate-stellar/0.1.0",
+  "network": "stellar:testnet",
+  "txHash": "975c162d…",
+  "ledger": 6409716,
+  "closeTime": "2026-12-24T00:30:38.000Z",
+  "feeBump": true,
+  "expected": { "assetContract": "CBIELTK6…", "payTo": "GBIJ27JR…", "amountStroops": "100000", "payer": "GDP6PHYI…" },
+  "settlement": { "assetContract": "CBIELTK6…", "function": "transfer", "from": "GDP6PHYI…", "to": "GBIJ27JR…", "amountStroops": "100000", "operationCount": 1 },
+  "auth": { "credentialType": "sorobanCredentialsAddressV2", "address": "GDP6PHYI…", "nonce": "6275031801773798366", "signatureExpirationLedger": 6409775, "proof": "ed25519" },
+  "event": { "…decoded contract event (raw, via XDR toJson)…" },
+  "verdict": { "verified": true, "reason": "ok", "checks": [ "…" ] },
+  "release": { "asset": "TBL", "units": "1", "to": "GDP6PHYI…", "simulated": true, "onChain": false, "rwaTxHash": null, "simulatedRef": "sim-…" }
+}
+```
+
+`evidenceHash = sha256(canonicalJson(bundle))`. A `ReceiptRegistry` contract that anchors this hash on Stellar is planned (stretch, not built yet).
+
+## How to run
+
+Requires Node.js ≥ 22.12. No secrets, no environment variables are required.
+
+```sh
+npm ci
+npm test                          # 23 unit/integration tests, fully offline
+npm run demo                      # 11-scenario release-gate dry run, offline (recorded fixtures)
+node scripts/dry-run.mjs --live   # same + one read-only verification against Soroban testnet RPC
+npm start                         # http://localhost:3000  (lookup mode: Soroban testnet RPC, read-only)
+node server.mjs --demo            # http://localhost:3000  (demo mode: replays the recorded testnet tx, no network)
+```
+
+Environment variables (all optional): `PORT` (default 3000), `SOROBAN_RPC_URL` (default public testnet RPC), `CLAIM_LEDGER_FILE` (default `data/claim-ledger.json`), `RAILWAY_GIT_COMMIT_SHA` (reported by `/health`).
+
+### HTTP API
+
+`POST /verify` — verify a settlement only.
+
+```json
+{ "network": "stellar:testnet", "txHash": "<64 hex>",
+  "expected": { "assetContract": "C…", "payTo": "G…", "amountStroops": "100000", "payer": "G… (optional)" } }
+```
+
+`POST /gate` — verify, claim the tx for `orderId`, release TBL (simulated) and hash the bundle.
+
+```json
+{ "orderId": "order-001", "network": "stellar:testnet", "txHash": "<64 hex>",
+  "expected": { "assetContract": "C…", "payTo": "G…", "amountStroops": "100000" } }
+```
+
+`GET /health` → `{ status, mode, network, rules, release: "simulated", commit }`.
+
+| HTTP | reasons |
+| --- | --- |
+| 200 | `ok`, all `*_mismatch`, `tx_failed`, `auth_unproven`, `evidence_reused`, `order_conflict`, `release_failed`, `pending_or_unknown` |
+| 400 | `invalid_request`, `unsupported_network` |
+| 413 | request body over 16 KiB |
+| 503 | `timeout`, `lookup_failed`, `invalid_receipt`, `inconclusive` |
+
+A 503 / `pending_or_unknown` is **inconclusive**: re-check the same transaction hash later, never trigger another payment.
+
+## What is real and what is simulated
+
+| Part | Status |
+| --- | --- |
+| `verify-stellar.mjs` (V0–V6) | **Real**: verified against a real Stellar testnet transaction — `975c162dd330fd47183028255a9f00a028a195da6d3f49fb64ffa7d6ea728ab8` (ledger 6409716, 2026-12-24T00:30:38Z), a fee-bumped USDC SAC `transfer` with one `sorobanCredentialsAddressV2` auth entry whose ed25519 signature verifies (`proof: "ed25519"`). Live RPC dry run passes. |
+| Soroban RPC reader | **Real**: `getTransaction` and `getLedgerEntries` on the public testnet RPC, read-only. |
+| Claim ledger (V7) | **Real**: verification-core `createCaptureLedger`, persisted to JSON. |
+| `TBL` release | **Simulated**: `createSimulatedRwaReleaser` returns `{ simulated: true, onChain: false, rwaTxHash: null, simulatedRef: "sim-…" }` and makes no network call. Deploying a testnet `TBL` SAC and transferring it needs testnet keys and is the next step. |
+| 2nd testnet tx (TBL transfer) | Not yet — no on-chain RWA transaction exists yet. |
+| `ReceiptRegistry` anchoring contract | Not built (stretch). |
+| Live URL | Not deployed yet (planned: Railway, demo mode). |
+| Fixtures | Real testnet `getTransaction` responses (`fixtures/real/`), plus *synthetic mutations* of the real response used only to test negative paths. |
+
+## Fixtures
+
+- `fixtures/real/testnet-x402-style-settlement-975c162d.json` — real testnet tx, x402-style (fee bump, AddressV2 auth entry, `transfer(from, to, 100000)` on the testnet USDC SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`).
+- `fixtures/real/testnet-usdc-direct-transfer-6747eee6.json` — real testnet USDC transfer submitted directly by the sender (`sorobanCredentialsSourceAccount`). It is not an x402 address-entry settlement, so V4 rejects it with `auth_mismatch` by design.
+- Negative cases in tests / dry run are produced by decoding the real response (XDR → JSON), mutating one field and re-encoding. They are synthetic test inputs and are never presented as on-chain evidence.
+
+How the two real transactions were found: `getEvents` on the USDC SAC contract, filtered to SEP-41 `transfer` events, then `getTransaction` for the hash.
+
+## Relationship to earlier work (what is reused, what is new)
+
+| Piece | Source |
+| --- | --- |
+| Verdict vocabulary (`ok` / `*_mismatch` / `tx_failed` / `pending_or_unknown` / `invalid_request`), HTTP layout, demo page tone | Reused from [minikwave/x402-evidence-check](https://github.com/minikwave/x402-evidence-check) (MIT, Base USDC) |
+| Claim ledger semantics (`first-use` / `retry` / `duplicateEvidence` / `retryConflict`) | Vendored unmodified: `vendor/verification-core/capture-use.js` from [minikwave/verification-core](https://github.com/minikwave/verification-core) v0.2.0 (MIT) |
+| Single-use receipt + digest-bound verdict (conceptual, no code shared) | Same pattern as my ERC-XXXX (verifiable-abstention) draft: enumerated verdict states, digest over a canonical evidence bundle, one-time consumption |
+| Everything Stellar/Soroban | **New**: XDR decoding of envelope/result/meta, auth-entry inspection, ed25519 preimage verification, event matching, SAC executable lookup, RPC reader, release gate, fixtures, tests, server, demo page |
+
+Compared with Rail402 / x402 facilitators / paywalls: facilitators *execute* payments and Rail402 *indexes* settlements. ReceiptGate is the shop-side **release gate**: it binds one settlement proof to one order (blocking reuse) and couples it to tokenized-asset issuance.
+
+## Repository layout
+
+```
+src/verify-stellar.mjs   V0–V6 verification (pure, reader injected)
+src/readers.mjs          Soroban RPC reader (read-only) + recorded reader
+src/claim-ledger.mjs     V7 claim ledger (verification-core wrapper + JSON persistence)
+src/release-gate.mjs     gate: verify → claim → simulated TBL release → evidenceHash
+src/reasons.mjs           reason codes + HTTP status mapping
+server.mjs               Node http server: /verify /gate /health /
+public/index.html        demo page
+scripts/dry-run.mjs      11-scenario dry run (+ --live)
+fixtures/                real testnet responses + mutation helpers
+test/                    node --test suites
+vendor/verification-core vendored capture-use.js (MIT)
+```
+
+## Limits
+
+- Finality: a successful `getTransaction` at ledger L is treated as settled; no extra confirmation depth is checked.
+- Only `invokeContract(transfer)` settlements with a single operation are accepted (the x402 `exact` scheme shape).
+- `stellar:pubnet` is accepted by the request parser but has not been exercised; this build targets testnet.
+- Release is simulated; no token has been minted or transferred on-chain yet.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
