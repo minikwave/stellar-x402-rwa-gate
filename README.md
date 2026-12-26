@@ -4,6 +4,16 @@ An x402 payment notice is a claim, not a proof. ReceiptGate re-reads the Stellar
 
 Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hacks-full-orbit) (Dec 2026). Testnet only. No payment is initiated by this code, and the tokenized asset in the demo is a **simulated** placeholder (see *What is real and what is simulated*).
 
+**Reviewer guides**: [VERIFY.md](VERIFY.md) is a five-minute, command-by-command reproduction guide (tests → dry run → live read-only RPC check → HTTP API → on-chain links → `evidenceHash` recompute). [ARCHITECTURE.md](ARCHITECTURE.md) is the one-page architecture, trust boundary and design rationale.
+
+## Who it is for
+
+- **Shops and x402 resource servers** that sell a tokenized asset (a fund unit, a bond, a settlement receipt) over x402: the shop should not hand the asset over because a facilitator answered "settled" — it should read the ledger itself.
+- **RWA issuers and agent marketplaces on Stellar** that need one settlement bound to one issuance, with an auditable evidence hash.
+- **Anyone running an x402 paywall or facilitator** who wants a shop-side release gate it can call after settlement: one `POST /verify` or `POST /gate`.
+
+It is a small Node service plus a library (no framework). The ledger reader and the release step are injected, so the gate can sit behind an existing x402 flow.
+
 ## Why
 
 x402 facilitators on Stellar already execute `exact` payments: a client signs a Soroban authorization entry for `transfer(from, to, amount)` on a SEP-41 token, the facilitator sponsors the fee, submits the transaction and answers with a `SettlementResponse` (`{ success, transaction, network, payer }`).
@@ -72,6 +82,13 @@ V6 note: a SAC transfer that succeeded in the ledger necessarily passed `from.re
 
 `evidenceHash = sha256(canonicalJson(bundle))`. A `ReceiptRegistry` contract that anchors this hash on Stellar is planned (stretch, not built yet).
 
+## Reviewer quick path
+
+| Guide | What it covers |
+| --- | --- |
+| [VERIFY.md](VERIFY.md) | Exact commands and expected output: `npm test` (23 pass), offline dry run (11/11 + deterministic S1 hash), live read-only RPC check, HTTP API with `curl`, the stellar.expert transaction links, and a one-liner that recomputes `evidenceHash`. |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Trust boundary, component map, request flow (V0–V7), evidence bundle, design decisions, reason codes, and what is not built yet. |
+
 ## How to run
 
 Requires Node.js ≥ 22.12. No secrets, no environment variables are required.
@@ -84,6 +101,8 @@ node scripts/dry-run.mjs --live   # same + one read-only verification against So
 npm start                         # http://localhost:3000  (lookup mode: Soroban testnet RPC, read-only)
 node server.mjs --demo            # http://localhost:3000  (demo mode: replays the recorded testnet tx, no network)
 ```
+
+Expected results: `npm test` → `pass 23`; `npm run demo` → `SUMMARY: 11/11 scenarios matched` with S1 evidenceHash `838f4117cc10…`; `--live` → `LIVE result: verified=true reason=ok released=true ledger=6409716 proof=ed25519`. Then open <http://localhost:3000> and press **POST /verify** and **POST /gate** (the fields are pre-filled with the real testnet settlement).
 
 Environment variables (all optional): `PORT` (default 3000), `SOROBAN_RPC_URL` (default public testnet RPC), `CLAIM_LEDGER_FILE` (default `data/claim-ledger.json`), `RAILWAY_GIT_COMMIT_SHA` (reported by `/health`).
 
@@ -149,6 +168,8 @@ Compared with Rail402 / x402 facilitators / paywalls: facilitators *execute* pay
 ## Repository layout
 
 ```
+ARCHITECTURE.md          trust boundary, components, request flow, design decisions, reason codes
+VERIFY.md                command-by-command verification & reproduction guide for reviewers
 src/verify-stellar.mjs   V0–V6 verification (pure, reader injected)
 src/readers.mjs          Soroban RPC reader (read-only) + recorded reader
 src/claim-ledger.mjs     V7 claim ledger (verification-core wrapper + JSON persistence)

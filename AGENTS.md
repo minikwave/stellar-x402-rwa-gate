@@ -15,6 +15,8 @@ node server.mjs --demo           # http://localhost:3000 (recorded fixture repla
 
 Node.js ≥ 22.12 is required. No secrets or environment variables are needed. Optional: `PORT`, `SOROBAN_RPC_URL`, `CLAIM_LEDGER_FILE`, `RAILWAY_GIT_COMMIT_SHA`.
 
+Expected: `npm test` → 23 pass; `npm run demo` → `SUMMARY: 11/11 scenarios matched` (S1 evidenceHash `838f4117cc10…`); `--live` → `LIVE result: verified=true reason=ok released=true ledger=6409716 proof=ed25519`. Full walkthrough with expected outputs: `VERIFY.md`. Architecture and trust boundary: `ARCHITECTURE.md`.
+
 ## Ground rules
 
 - This code never sends a transaction, never pays, never needs a private key. RPC calls are read-only (`getTransaction`, `getLedgerEntries`).
@@ -25,6 +27,8 @@ Node.js ≥ 22.12 is required. No secrets or environment variables are needed. O
 
 ## Where things are
 
+- `ARCHITECTURE.md` — trust boundary, components, request flow (V0–V7), design decisions, reason codes.
+- `VERIFY.md` — command-by-command verification and reproduction guide with expected outputs.
 - `src/verify-stellar.mjs` — V0–V6 verification (the core).
 - `src/release-gate.mjs` — verify → claim (V7) → release → evidenceHash.
 - `src/claim-ledger.mjs` + `vendor/verification-core/capture-use.js` — evidence reuse guard.
