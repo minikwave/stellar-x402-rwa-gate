@@ -6,6 +6,8 @@ Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hac
 
 **Reviewer guides**: [VERIFY.md](VERIFY.md) is a five-minute, command-by-command reproduction guide (tests → dry run → live read-only RPC check → HTTP API → on-chain links → `evidenceHash` recompute). [ARCHITECTURE.md](ARCHITECTURE.md) is the one-page architecture, trust boundary and design rationale.
 
+**Links**: [Code (GitHub)](https://github.com/minikwave/stellar-x402-rwa-gate) · [Live demo](https://stellar-x402-rwa-gate-production.up.railway.app) · [Demo video (2:34, YouTube)](https://youtu.be/TYTN2pPU4U8)
+
 ## Who it is for
 
 - **Shops and x402 resource servers** that sell a tokenized asset (a fund unit, a bond, a settlement receipt) over x402: the shop should not hand the asset over because a facilitator answered "settled" — it should read the ledger itself.
@@ -88,6 +90,8 @@ V6 note: a SAC transfer that succeeded in the ledger necessarily passed `from.re
 | --- | --- |
 | [VERIFY.md](VERIFY.md) | Exact commands and expected output: `npm test` (23 pass), offline dry run (11/11 + deterministic S1 hash), live read-only RPC check, HTTP API with `curl`, the stellar.expert transaction links, and a one-liner that recomputes `evidenceHash`. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Trust boundary, component map, request flow (V0–V7), evidence bundle, design decisions, reason codes, and what is not built yet. |
+| [Live demo](https://stellar-x402-rwa-gate-production.up.railway.app) | Railway deployment in **lookup mode** (read-only Soroban testnet RPC, release simulated). Check `GET /health` (`mode: "lookup"`), then press the pre-filled `POST /verify` on the demo page. `POST /gate` consumes the claim for the order you enter, so use `/verify` first. |
+| [Demo video](https://youtu.be/TYTN2pPU4U8) | 2:34 walkthrough: `POST /verify` on the real testnet tx, the release gate (order-001 released, replay, order-002 `evidence_reused`), payee mismatch, and what is real vs simulated. |
 
 ## How to run
 
@@ -143,7 +147,7 @@ A 503 / `pending_or_unknown` is **inconclusive**: re-check the same transaction 
 | `TBL` release | **Simulated**: `createSimulatedRwaReleaser` returns `{ simulated: true, onChain: false, rwaTxHash: null, simulatedRef: "sim-…" }` and makes no network call. Deploying a testnet `TBL` SAC and transferring it needs testnet keys and is the next step. |
 | 2nd testnet tx (TBL transfer) | Not yet — no on-chain RWA transaction exists yet. |
 | `ReceiptRegistry` anchoring contract | Not built (stretch). |
-| Live URL | Not deployed yet (planned: Railway, demo mode). |
+| Live URL | **Live**: https://stellar-x402-rwa-gate-production.up.railway.app — Railway, lookup mode (read-only Soroban testnet RPC `getTransaction`; `GET /health` reports `mode: "lookup"`, `release: "simulated"`). The public testnet RPC keeps a 7-day window (120,960 ledgers); the verification subject `975c…` is a 2026-12-24 testnet tx, so once it falls outside that window the live lookup returns `pending_or_unknown` (503) by design. In that case run `node server.mjs --demo` locally (or use `npm run demo` / `--live` as in *How to run*) to replay the recorded testnet response offline. |
 | Fixtures | Real testnet `getTransaction` responses (`fixtures/real/`), plus *synthetic mutations* of the real response used only to test negative paths. |
 
 ## Fixtures
