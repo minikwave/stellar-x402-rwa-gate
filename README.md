@@ -8,6 +8,10 @@ Built for [Stellar Hacks: Full Orbit](https://dorahacks.io/hackathon/stellar-hac
 
 **Links**: [Code (GitHub)](https://github.com/minikwave/stellar-x402-rwa-gate) · [Live demo](https://stellar-x402-rwa-gate-production.up.railway.app) · [Demo video (2:34, YouTube)](https://youtu.be/TYTN2pPU4U8)
 
+## Additional testnet evidence
+
+For a separate testnet experiment, see [Verify a self-issued RGTEST receipt](ANCHOR.md). The team created a Stellar Asset Contract, transferred 0.01 RGTEST, and recorded the resulting evidence digest in a classic Stellar transaction. The original public USDC examples and simulated TBL release remain unchanged.
+
 ## Who it is for
 
 - **Shops and x402 resource servers** that sell a tokenized asset (a fund unit, a bond, a settlement receipt) over x402: the shop should not hand the asset over because a facilitator answered "settled" — it should read the ledger itself.
@@ -88,7 +92,7 @@ V6 note: a SAC transfer that succeeded in the ledger necessarily passed `from.re
 
 | Guide | What it covers |
 | --- | --- |
-| [VERIFY.md](VERIFY.md) | Exact commands and expected output: `npm test` (23 pass), offline dry run (11/11 + deterministic S1 hash), live read-only RPC check, HTTP API with `curl`, the stellar.expert transaction links, and a one-liner that recomputes `evidenceHash`. |
+| [VERIFY.md](VERIFY.md) | Exact commands and expected output: `npm test` (28 pass), offline dry run (11/11 + deterministic S1 hash), live read-only RPC check, HTTP API with `curl`, the stellar.expert transaction links, and a one-liner that recomputes `evidenceHash`. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Trust boundary, component map, request flow (V0–V7), evidence bundle, design decisions, reason codes, and what is not built yet. |
 | [Live demo](https://stellar-x402-rwa-gate-production.up.railway.app) | Railway deployment in **lookup mode** (read-only Soroban testnet RPC, release simulated). Check `GET /health` (`mode: "lookup"`), then press the pre-filled `POST /verify` on the demo page. `POST /gate` consumes the claim for the order you enter, so use `/verify` first. |
 | [Demo video](https://youtu.be/TYTN2pPU4U8) | 2:34 walkthrough: `POST /verify` on the real testnet tx, the release gate (order-001 released, replay, order-002 `evidence_reused`), payee mismatch, and what is real vs simulated. |
@@ -99,14 +103,14 @@ Requires Node.js ≥ 22.12. No secrets, no environment variables are required.
 
 ```sh
 npm ci
-npm test                          # 23 unit/integration tests, fully offline
+npm test                          # 28 unit/integration tests, fully offline
 npm run demo                      # 11-scenario release-gate dry run, offline (recorded fixtures)
 node scripts/dry-run.mjs --live   # same + one read-only verification against Soroban testnet RPC
 npm start                         # http://localhost:3000  (lookup mode: Soroban testnet RPC, read-only)
 node server.mjs --demo            # http://localhost:3000  (demo mode: replays the recorded testnet tx, no network)
 ```
 
-Expected results: `npm test` → `pass 23`; `npm run demo` → `SUMMARY: 11/11 scenarios matched` with S1 evidenceHash `838f4117cc10…`; `--live` → `LIVE result: verified=true reason=ok released=true ledger=6409716 proof=ed25519`. Then open <http://localhost:3000> and press **POST /verify** and **POST /gate** (the fields are pre-filled with the real testnet settlement).
+Expected results: `npm test` → `pass 28`; `npm run demo` → `SUMMARY: 11/11 scenarios matched` with S1 evidenceHash `838f4117cc10…`; `--live` → `LIVE result: verified=true reason=ok released=true ledger=6409716 proof=ed25519`. Then open <http://localhost:3000> and press **POST /verify** and **POST /gate** (the fields are pre-filled with the real testnet settlement).
 
 Environment variables (all optional): `PORT` (default 3000), `SOROBAN_RPC_URL` (default public testnet RPC), `CLAIM_LEDGER_FILE` (default `data/claim-ledger.json`), `RAILWAY_GIT_COMMIT_SHA` (reported by `/health`).
 

@@ -9,7 +9,7 @@ Requirements: **Node.js ≥ 22.12** (`node -v`). The only dependency is `@stella
 
 | Step | Command | Time | What it proves |
 | --- | --- | --- | --- |
-| 1 | `npm ci && npm test` | ~5 s | 23 unit/integration tests pass offline |
+| 1 | `npm ci && npm test` | ~5 s | 28 unit/integration tests pass offline |
 | 2 | `npm run demo` | ~1 s | 11 gate scenarios pass offline (fixture + synthetic mutations) |
 | 3 | `node scripts/dry-run.mjs --live` | ~3 s | the same verification passes against the public Soroban testnet RPC |
 | 4 | `node server.mjs --demo` + `curl` | ~1 min | the HTTP API and demo page: verify → release → replay → reuse refused |
@@ -26,8 +26,8 @@ npm test
 Expected tail:
 
 ```
-ℹ tests 23
-ℹ pass 23
+ℹ tests 28
+ℹ pass 28
 ℹ fail 0
 ```
 

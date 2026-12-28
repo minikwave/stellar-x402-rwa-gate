@@ -1,5 +1,11 @@
 # Fixtures
 
+## Project-created testnet run
+
+The [RGTEST record](real/testnet-rgtest-anchor.json) contains four testnet RPC receipts captured on December 28, 2026 from the project's own experiment. See [the provenance and verifier](../ANCHOR.md). The synthetic changes used by the anchor tests stay in memory.
+
+## Earlier public USDC observations
+
 `real/` holds **real Stellar testnet** `getTransaction` responses fetched on 2026-12-26 from
 `https://soroban-testnet.stellar.org` (JSON-RPC `getTransaction`). Only the fields the verifier
 reads are kept (`status`, `txHash`, `applicationOrder`, `feeBump`, `ledger`, `createdAt`,

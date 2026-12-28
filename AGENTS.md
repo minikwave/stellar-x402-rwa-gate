@@ -6,7 +6,9 @@ Quick guide for automated agents that clone this repository to build and run it.
 
 ```sh
 npm ci
-npm test                         # 23 tests, offline (recorded testnet fixture + synthetic mutations)
+npm test                         # 28 tests, offline (recorded testnet fixtures + synthetic mutations)
+node scripts/verify-anchor.mjs   # project-created testnet SAC and classic anchor, offline
+node scripts/verify-anchor.mjs --live  # four read-only testnet RPC lookups
 npm run demo                     # 11-scenario gate dry run, offline
 node scripts/dry-run.mjs --live  # adds one read-only Soroban testnet RPC verification
 npm start                        # http://localhost:3000 (Soroban testnet RPC read-only; release simulated)
@@ -15,7 +17,7 @@ node server.mjs --demo           # http://localhost:3000 (recorded fixture repla
 
 Node.js ≥ 22.12 is required. No secrets or environment variables are needed. Optional: `PORT`, `SOROBAN_RPC_URL`, `CLAIM_LEDGER_FILE`, `RAILWAY_GIT_COMMIT_SHA`.
 
-Expected: `npm test` → 23 pass; `npm run demo` → `SUMMARY: 11/11 scenarios matched` (S1 evidenceHash `838f4117cc10…`); `--live` → `LIVE result: verified=true reason=ok released=true ledger=6409716 proof=ed25519`. Full walkthrough with expected outputs: `VERIFY.md`. Architecture and trust boundary: `ARCHITECTURE.md`.
+Expected: `npm test` → 28 pass. `npm run demo` → `SUMMARY: 11/11 scenarios matched` (S1 evidenceHash `838f4117cc10…`). See `ANCHOR.md` for the RGTEST run, `VERIFY.md` for the original USDC demo and `ARCHITECTURE.md` for the trust boundary.
 
 ## Ground rules
 
